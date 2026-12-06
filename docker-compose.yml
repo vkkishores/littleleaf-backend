@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: littleleaf-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: littleleaf
+      POSTGRES_USER: littleleaf
+      POSTGRES_PASSWORD: littleleaf_dev
+    ports:
+      - "5435:5432"
+    volumes:
+      - littleleaf_pgdata:/var/lib/postgresql/data
+      - ./src/LittleLeaf.Infrastructure/Persistence/Scripts/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U littleleaf -d littleleaf"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  littleleaf_pgdata:

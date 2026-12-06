@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LittleLeaf.API/LittleLeaf.API.csproj" />
+    <Project Path="src/LittleLeaf.Application/LittleLeaf.Application.csproj" />
+    <Project Path="src/LittleLeaf.Domain/LittleLeaf.Domain.csproj" />
+    <Project Path="src/LittleLeaf.Infrastructure/LittleLeaf.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LittleLeaf.IntegrationTests/LittleLeaf.IntegrationTests.csproj" />
+    <Project Path="tests/LittleLeaf.UnitTests/LittleLeaf.UnitTests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,286 @@
+-- =========================================================
+-- LITTLELEAF DATABASE SCHEMA
+-- PostgreSQL
+-- =========================================================
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+-- 1. USERS
+CREATE TABLE IF NOT EXISTS users (
+    user_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    first_name VARCHAR(100) NOT NULL,
+    last_name VARCHAR(100),
+    email VARCHAR(255) NOT NULL UNIQUE,
+    mobile_number VARCHAR(20),
+    google_subject VARCHAR(255) UNIQUE,
+    profile_image_url TEXT,
+    role VARCHAR(30) NOT NULL DEFAULT 'USER'
+        CHECK (role IN ('USER', 'ADMIN')),
+    account_status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (account_status IN ('ACTIVE', 'INACTIVE', 'SUSPENDED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 2. USER ADDRESSES
+CREATE TABLE IF NOT EXISTS user_addresses (
+    address_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(user_id),
+    address_line1 VARCHAR(255) NOT NULL,
+    address_line2 VARCHAR(255),
+    city VARCHAR(100) NOT NULL,
+    state VARCHAR(100),
+    country VARCHAR(100) NOT NULL,
+    postal_code VARCHAR(20),
+    latitude NUMERIC(10,7),
+    longitude NUMERIC(10,7),
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+    CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_addresses_user_id
+    ON user_addresses(user_id);
+
+-- 3. BOOKS
+CREATE TABLE IF NOT EXISTS books (
+    book_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    title VARCHAR(300) NOT NULL,
+    author VARCHAR(255) NOT NULL,
+    isbn VARCHAR(20),
+    genre VARCHAR(100),
+    description TEXT,
+    cover_image_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_books_title ON books(title);
+CREATE INDEX IF NOT EXISTS idx_books_author ON books(author);
+CREATE INDEX IF NOT EXISTS idx_books_isbn ON books(isbn);
+CREATE INDEX IF NOT EXISTS idx_books_genre ON books(genre);
+
+-- 4. BOOK LISTINGS
+CREATE TABLE IF NOT EXISTS book_listings (
+    listing_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    book_id UUID NOT NULL REFERENCES books(book_id),
+    owner_id UUID NOT NULL REFERENCES users(user_id),
+    pickup_address_id UUID REFERENCES user_addresses(address_id),
+
+    condition VARCHAR(30) NOT NULL
+        CHECK (condition IN ('NEW', 'LIKE_NEW', 'GOOD', 'FAIR')),
+
+    book_cost NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (book_cost >= 0),
+
+    rental_amount NUMERIC(12,2) NOT NULL
+        CHECK (rental_amount > 0),
+
+    rental_frequency VARCHAR(30) NOT NULL
+        CHECK (rental_frequency IN ('DAILY', 'WEEKLY', 'BI_WEEKLY', 'MONTHLY')),
+
+    deposit_amount NUMERIC(12,2) NOT NULL DEFAULT 0
+        CHECK (deposit_amount >= 0),
+
+    total_quantity INTEGER NOT NULL
+        CHECK (total_quantity > 0),
+
+    available_quantity INTEGER NOT NULL
+        CHECK (available_quantity >= 0),
+
+    status VARCHAR(30) NOT NULL DEFAULT 'DRAFT'
+        CHECK (status IN ('DRAFT', 'ACTIVE', 'INACTIVE')),
+
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (available_quantity <= total_quantity)
+);
+
+CREATE INDEX IF NOT EXISTS idx_listings_book_id ON book_listings(book_id);
+CREATE INDEX IF NOT EXISTS idx_listings_owner_id ON book_listings(owner_id);
+CREATE INDEX IF NOT EXISTS idx_listings_status ON book_listings(status);
+CREATE INDEX IF NOT EXISTS idx_listings_rental_amount ON book_listings(rental_amount);
+
+-- 5. LISTING IMAGES
+CREATE TABLE IF NOT EXISTS listing_images (
+    image_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    listing_id UUID NOT NULL
+        REFERENCES book_listings(listing_id) ON DELETE CASCADE,
+    image_url TEXT NOT NULL,
+    storage_key TEXT,
+    display_order INTEGER NOT NULL DEFAULT 0,
+    is_cover BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_listing_images_listing_id
+    ON listing_images(listing_id);
+
+-- 6. RENTALS
+CREATE TABLE IF NOT EXISTS rentals (
+    rental_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+
+    listing_id UUID NOT NULL REFERENCES book_listings(listing_id),
+    renter_id UUID NOT NULL REFERENCES users(user_id),
+    owner_id UUID NOT NULL REFERENCES users(user_id),
+
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+
+    rental_frequency VARCHAR(30) NOT NULL
+        CHECK (rental_frequency IN ('DAILY', 'WEEKLY', 'BI_WEEKLY', 'MONTHLY')),
+
+    rental_period_count INTEGER NOT NULL
+        CHECK (rental_period_count > 0),
+
+    rental_start_date DATE NOT NULL,
+    expected_return_date DATE NOT NULL,
+    actual_handover_date TIMESTAMPTZ,
+    actual_return_date TIMESTAMPTZ,
+
+    rental_amount_per_period NUMERIC(12,2) NOT NULL
+        CHECK (rental_amount_per_period > 0),
+
+    deposit_per_copy NUMERIC(12,2) NOT NULL
+        CHECK (deposit_per_copy >= 0),
+
+    rental_total NUMERIC(12,2) NOT NULL
+        CHECK (rental_total >= 0),
+
+    deposit_total NUMERIC(12,2) NOT NULL
+        CHECK (deposit_total >= 0),
+
+    total_payable NUMERIC(12,2) NOT NULL
+        CHECK (total_payable >= 0),
+
+    status VARCHAR(30) NOT NULL DEFAULT 'REQUESTED'
+        CHECK (status IN (
+            'REQUESTED',
+            'APPROVED',
+            'ACTIVE',
+            'RETURNED',
+            'REJECTED',
+            'CANCELLED',
+            'OVERDUE'
+        )),
+
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    approved_at TIMESTAMPTZ,
+    rejected_at TIMESTAMPTZ,
+    cancelled_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (renter_id <> owner_id),
+    CHECK (expected_return_date > rental_start_date),
+    CHECK (total_payable = rental_total + deposit_total)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rentals_listing_id ON rentals(listing_id);
+CREATE INDEX IF NOT EXISTS idx_rentals_renter_id ON rentals(renter_id);
+CREATE INDEX IF NOT EXISTS idx_rentals_owner_id ON rentals(owner_id);
+CREATE INDEX IF NOT EXISTS idx_rentals_status ON rentals(status);
+CREATE INDEX IF NOT EXISTS idx_rentals_expected_return_date
+    ON rentals(expected_return_date);
+
+-- 7. RENTAL STATUS HISTORY
+CREATE TABLE IF NOT EXISTS rental_status_history (
+    history_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    rental_id UUID NOT NULL
+        REFERENCES rentals(rental_id) ON DELETE CASCADE,
+    previous_status VARCHAR(30),
+    new_status VARCHAR(30) NOT NULL,
+    changed_by UUID REFERENCES users(user_id),
+    remarks TEXT,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_rental_history_rental_id
+    ON rental_status_history(rental_id);
+
+-- 8. PAYMENTS
+CREATE TABLE IF NOT EXISTS payments (
+    payment_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    rental_id UUID NOT NULL REFERENCES rentals(rental_id),
+    user_id UUID NOT NULL REFERENCES users(user_id),
+
+    payment_type VARCHAR(30) NOT NULL
+        CHECK (payment_type IN ('RENTAL_CHARGE', 'DEPOSIT', 'REFUND')),
+
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+
+    payment_status VARCHAR(30) NOT NULL DEFAULT 'PENDING'
+        CHECK (payment_status IN (
+            'PENDING',
+            'PAID',
+            'FAILED',
+            'REFUND_PENDING',
+            'REFUNDED',
+            'PARTIALLY_REFUNDED',
+            'WITHHELD'
+        )),
+
+    payment_method VARCHAR(50),
+    provider_reference VARCHAR(255),
+    paid_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_payments_rental_id ON payments(rental_id);
+CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(payment_status);
+
+-- 9. PAYMENT TRANSACTIONS
+CREATE TABLE IF NOT EXISTS payment_transactions (
+    transaction_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payment_id UUID NOT NULL
+        REFERENCES payments(payment_id),
+    transaction_type VARCHAR(30) NOT NULL
+        CHECK (transaction_type IN ('CHARGE', 'REFUND')),
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    transaction_status VARCHAR(30) NOT NULL
+        CHECK (transaction_status IN ('PENDING', 'SUCCESS', 'FAILED')),
+    provider_reference VARCHAR(255),
+    transaction_date TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    remarks TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_payment_id
+    ON payment_transactions(payment_id);
+
+-- 10. NOTIFICATIONS
+CREATE TABLE IF NOT EXISTS notifications (
+    notification_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES users(user_id),
+    title VARCHAR(200) NOT NULL,
+    message TEXT NOT NULL,
+    notification_type VARCHAR(50) NOT NULL,
+    reference_id UUID,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_notifications_user_id_created_at
+    ON notifications(user_id, created_at DESC);
+
+-- 11. REPORTS
+CREATE TABLE IF NOT EXISTS reports (
+    report_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    reported_by UUID NOT NULL REFERENCES users(user_id),
+    listing_id UUID REFERENCES book_listings(listing_id),
+    reason VARCHAR(100) NOT NULL,
+    description TEXT,
+    status VARCHAR(30) NOT NULL DEFAULT 'OPEN'
+        CHECK (status IN ('OPEN', 'UNDER_REVIEW', 'RESOLVED', 'REJECTED')),
+    reviewed_by UUID REFERENCES users(user_id),
+    reviewed_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
+CREATE INDEX IF NOT EXISTS idx_reports_listing_id ON reports(listing_id);
