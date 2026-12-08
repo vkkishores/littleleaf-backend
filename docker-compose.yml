@@ -18,5 +18,33 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: littleleaf-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=littleleaf;Username=littleleaf;Password=littleleaf_dev
+      Jwt__Issuer: LittleLeaf
+      Jwt__Audience: LittleLeaf
+      Jwt__Key: LittleLeaf_Dev_Secret_Key_Change_In_Production_32chars+
+      Jwt__ExpiryMinutes: "10080"
+      Google__BypassValidation: "true"
+      Google__ClientId: ""
+      Cors__Origins__0: http://localhost:3000
+      Storage__RootPath: /app/uploads
+      Storage__PublicBasePath: /uploads
+    volumes:
+      - littleleaf_uploads:/app/uploads
+
 volumes:
   littleleaf_pgdata:
+  littleleaf_uploads:

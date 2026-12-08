@@ -2,6 +2,7 @@ using Dapper;
 using LittleLeaf.Application.Abstractions.Persistence;
 using LittleLeaf.Application.Common;
 using LittleLeaf.Domain.Entities;
+using LittleLeaf.Domain.Exceptions;
 
 namespace LittleLeaf.Infrastructure.Persistence.Repositories;
 
@@ -47,5 +48,30 @@ public sealed class ListingImageRepository : RepositoryBase, IListingImageReposi
         var (conn, tx) = await GetConnectionAsync(cancellationToken);
         await conn.ExecuteAsync(new CommandDefinition(
             "DELETE FROM listing_images WHERE image_id = @imageId", new { imageId }, tx, cancellationToken: cancellationToken));
+    }
+
+    public async Task SetCoverAsync(Guid listingId, Guid imageId, CancellationToken cancellationToken = default)
+    {
+        var (conn, tx) = await GetConnectionAsync(cancellationToken);
+
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE listing_images
+            SET is_cover = FALSE
+            WHERE listing_id = @listingId
+            """,
+            new { listingId }, tx, cancellationToken: cancellationToken));
+
+        var affected = await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE listing_images
+            SET is_cover = TRUE
+            WHERE image_id = @imageId
+              AND listing_id = @listingId
+            """,
+            new { listingId, imageId }, tx, cancellationToken: cancellationToken));
+
+        if (affected == 0)
+            throw new NotFoundException("Image not found for listing.");
     }
 }

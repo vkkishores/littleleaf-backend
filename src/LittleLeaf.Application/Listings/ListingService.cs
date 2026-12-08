@@ -17,6 +17,7 @@ public interface IListingService
     Task DeleteAsync(Guid listingId, CancellationToken cancellationToken = default);
     Task<ListingImageDto> AddImageAsync(Guid listingId, Stream content, string fileName, string contentType, bool isCover, CancellationToken cancellationToken = default);
     Task RemoveImageAsync(Guid listingId, Guid imageId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ListingImageDto>> SetCoverImageAsync(Guid listingId, Guid imageId, CancellationToken cancellationToken = default);
     Task<OwnerListingSummaryDto> GetMySummaryAsync(CancellationToken cancellationToken = default);
 }
 
@@ -28,6 +29,7 @@ public sealed class ListingService : IListingService
     private readonly IUserAddressRepository _addressRepository;
     private readonly IFileStorage _fileStorage;
     private readonly ICurrentUserService _currentUser;
+    private readonly IUnitOfWork _unitOfWork;
 
     public ListingService(
         IListingRepository listingRepository,
@@ -35,7 +37,8 @@ public sealed class ListingService : IListingService
         IBookRepository bookRepository,
         IUserAddressRepository addressRepository,
         IFileStorage fileStorage,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IUnitOfWork unitOfWork)
     {
         _listingRepository = listingRepository;
         _imageRepository = imageRepository;
@@ -43,6 +46,7 @@ public sealed class ListingService : IListingService
         _addressRepository = addressRepository;
         _fileStorage = fileStorage;
         _currentUser = currentUser;
+        _unitOfWork = unitOfWork;
     }
 
     public async Task<ListingDto> CreateAsync(CreateListingRequest request, CancellationToken cancellationToken = default)
@@ -174,6 +178,36 @@ public sealed class ListingService : IListingService
             await _fileStorage.DeleteAsync(image.StorageKey, cancellationToken);
 
         await _imageRepository.DeleteAsync(imageId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<ListingImageDto>> SetCoverImageAsync(
+        Guid listingId,
+        Guid imageId,
+        CancellationToken cancellationToken = default)
+    {
+        await GetOwnedListingAsync(listingId, cancellationToken);
+
+        var image = await _imageRepository.GetByIdAsync(imageId, cancellationToken)
+                    ?? throw new NotFoundException("Image not found.");
+        if (image.ListingId != listingId)
+            throw new NotFoundException("Image not found for listing.");
+
+        await _unitOfWork.BeginAsync(cancellationToken);
+        try
+        {
+            await _imageRepository.SetCoverAsync(listingId, imageId, cancellationToken);
+            await _unitOfWork.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await _unitOfWork.RollbackAsync(cancellationToken);
+            throw;
+        }
+
+        var images = await _imageRepository.GetByListingIdAsync(listingId, cancellationToken);
+        return images
+            .Select(i => new ListingImageDto(i.ImageId, i.ListingId, i.ImageUrl, i.DisplayOrder, i.IsCover))
+            .ToList();
     }
 
     public async Task<OwnerListingSummaryDto> GetMySummaryAsync(CancellationToken cancellationToken = default)

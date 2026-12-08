@@ -70,4 +70,11 @@ public sealed class ListingsController : ControllerBase
         await _listingService.RemoveImageAsync(listingId, imageId, cancellationToken);
         return NoContent();
     }
+
+    [HttpPatch("{listingId:guid}/images/{imageId:guid}/cover")]
+    public async Task<ActionResult<IReadOnlyList<ListingImageDto>>> SetCoverImage(
+        Guid listingId,
+        Guid imageId,
+        CancellationToken cancellationToken)
+        => Ok(await _listingService.SetCoverImageAsync(listingId, imageId, cancellationToken));
 }

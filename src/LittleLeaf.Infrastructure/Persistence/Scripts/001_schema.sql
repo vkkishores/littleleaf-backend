@@ -284,3 +284,31 @@ CREATE TABLE IF NOT EXISTS reports (
 
 CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status);
 CREATE INDEX IF NOT EXISTS idx_reports_listing_id ON reports(listing_id);
+
+-- 12. GENRES (lookup for book genre dropdowns)
+CREATE TABLE IF NOT EXISTS genres (
+    genre_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(100) NOT NULL UNIQUE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    display_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_genres_active_order
+    ON genres(is_active, display_order, name);
+
+INSERT INTO genres (name, display_order) VALUES
+    ('Adventure', 1),
+    ('Fantasy', 2),
+    ('Fiction', 3),
+    ('Non-Fiction', 4),
+    ('Children', 5),
+    ('Science', 6),
+    ('Biography', 7),
+    ('Mystery', 8),
+    ('Romance', 9),
+    ('Education', 10),
+    ('Self-help', 11),
+    ('Technology', 12),
+    ('Other', 99)
+ON CONFLICT (name) DO NOTHING;

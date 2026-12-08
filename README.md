@@ -6,6 +6,7 @@ ASP.NET Core Web API for the LittleLeaf community book rental platform.
 
 - .NET 8 / ASP.NET Core Web API
 - PostgreSQL 16 (Docker, host port `5435`)
+- API container on host port `8080`
 - Dapper + Npgsql (no Entity Framework)
 - JWT auth after Google ID token validation
 - Domain-Driven Design project layout
@@ -19,30 +20,54 @@ ASP.NET Core Web API for the LittleLeaf community book rental platform.
 | `LittleLeaf.Domain` | Entities, enums, rental rules |
 | `LittleLeaf.Infrastructure` | Dapper repos, auth, file storage, SQL schema |
 
-## Quick start
+## Quick start (Docker – recommended)
 
-### 1. Start PostgreSQL
+Starts **Postgres + API** together:
 
 ```bash
-docker compose up -d
+docker compose up --build
 ```
 
-### 2. Configure
+- Swagger: http://localhost:8080/swagger
+- Postgres on host: `localhost:5435`
+- Frontend env: `NEXT_PUBLIC_API_BASE_URL=http://localhost:8080`
 
-Edit `src/LittleLeaf.API/appsettings.json` (or use env vars):
+Detached mode:
 
-- `ConnectionStrings:Default`
-- `Jwt:Key`
-- `Google:ClientId` (your Google OAuth web client ID)
-- Set `Google:BypassValidation` to `false` outside local dev
+```bash
+docker compose up --build -d
+```
 
-### 3. Run API
+Stop:
+
+```bash
+docker compose down
+```
+
+## Local development (API on host)
+
+1. Start only the database:
+
+```bash
+docker compose up -d postgres
+```
+
+2. Run the API with .NET:
 
 ```bash
 dotnet run --project src/LittleLeaf.API
 ```
 
-Swagger UI: `https://localhost:7xxx/swagger` (port shown in console).
+Uses `appsettings.json` (`Host=localhost;Port=5435`) and listens on http://localhost:5036 (see launchSettings).
+
+### Configure
+
+Edit `src/LittleLeaf.API/appsettings.json` or use env vars / compose `environment`:
+
+- `ConnectionStrings:Default`
+- `Jwt:Key`
+- `Google:ClientId` (your Google OAuth web client ID)
+- Set `Google:BypassValidation` to `false` outside local dev
 
 ### Dev auth (local only)
 
@@ -64,6 +89,7 @@ The Next.js app at `D:\WorkLocation\littleleaf` should:
 1. Obtain Google `id_token` from Auth.js
 2. `POST /api/auth/google` with `{ "idToken": "..." }`
 3. Store the API JWT and send it on subsequent requests
+4. Point `NEXT_PUBLIC_API_BASE_URL` at `http://localhost:8080` (Docker) or `http://localhost:5036` (host-run API)
 
 ## Main endpoints
 
@@ -79,6 +105,6 @@ dotnet test
 
 ## Notes
 
-- Schema applied automatically on startup from `001_schema.sql`
-- Listing quantity is reserved on **approve** and released on cancel (post-approve), reject is pre-reserve, and return restores quantity
+- Schema applied automatically on API startup from `001_schema.sql` (and also on first Postgres volume init)
+- Listing quantity is reserved on **approve** and released on cancel (post-approve); return restores quantity
 - Payment gateway integration is intentionally out of scope; payments are tracked as `PENDING` / `REFUND_PENDING`

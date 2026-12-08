@@ -29,6 +29,7 @@ public static class DependencyInjection
         services.AddScoped<IBookRepository, BookRepository>();
         services.AddScoped<IListingRepository, ListingRepository>();
         services.AddScoped<IListingImageRepository, ListingImageRepository>();
+        services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
