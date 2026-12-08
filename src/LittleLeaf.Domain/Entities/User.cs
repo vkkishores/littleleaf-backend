@@ -9,6 +9,7 @@ public class User
     public string? MobileNumber { get; set; }
     public string? GoogleSubject { get; set; }
     public string? ProfileImageUrl { get; set; }
+    public Guid? CommunityId { get; set; }
     public string Role { get; set; } = "USER";
     public string AccountStatus { get; set; } = "ACTIVE";
     public DateTimeOffset CreatedAt { get; set; }

@@ -49,6 +49,9 @@ public sealed class AuthService : IAuthService
         if (!identity.EmailVerified)
             throw new UnauthorizedException("Google email is not verified.");
 
+        var firstName = ResolveFirstName(identity);
+        var lastName = string.IsNullOrWhiteSpace(identity.FamilyName) ? null : identity.FamilyName.Trim();
+
         var user = await _userRepository.GetByGoogleSubjectAsync(identity.Subject, cancellationToken)
                    ?? await _userRepository.GetByEmailAsync(identity.Email, cancellationToken);
 
@@ -57,9 +60,11 @@ public sealed class AuthService : IAuthService
             user = new User
             {
                 UserId = Guid.NewGuid(),
-                FirstName = string.IsNullOrWhiteSpace(identity.GivenName) ? identity.Email.Split('@')[0] : identity.GivenName!,
-                LastName = identity.FamilyName,
-                Email = identity.Email,
+                FirstName = firstName,
+                LastName = lastName,
+                Email = identity.Email.Trim(),
+                MobileNumber = null,
+                CommunityId = null,
                 GoogleSubject = identity.Subject,
                 ProfileImageUrl = identity.PictureUrl,
                 Role = UserRole.User,
@@ -71,12 +76,13 @@ public sealed class AuthService : IAuthService
         }
         else
         {
-            user.GoogleSubject ??= identity.Subject;
-            user.ProfileImageUrl = identity.PictureUrl ?? user.ProfileImageUrl;
-            if (!string.IsNullOrWhiteSpace(identity.GivenName))
-                user.FirstName = identity.GivenName!;
-            if (!string.IsNullOrWhiteSpace(identity.FamilyName))
-                user.LastName = identity.FamilyName;
+            // Refresh Google-sourced profile fields on every login.
+            // Do not overwrite mobileNumber, communityId, addresses, or role.
+            user.GoogleSubject = identity.Subject;
+            user.Email = identity.Email.Trim();
+            user.FirstName = firstName;
+            user.LastName = lastName;
+            user.ProfileImageUrl = identity.PictureUrl;
             user.UpdatedAt = DateTimeOffset.UtcNow;
             await _userRepository.UpdateAsync(user, cancellationToken);
         }
@@ -90,6 +96,15 @@ public sealed class AuthService : IAuthService
             DateTimeOffset.UtcNow.AddMinutes(_jwtOptions.ExpiryMinutes),
             UserMappings.ToDto(user));
     }
+
+    private static string ResolveFirstName(GoogleIdentity identity)
+    {
+        if (!string.IsNullOrWhiteSpace(identity.GivenName))
+            return identity.GivenName.Trim();
+
+        var local = identity.Email.Split('@')[0];
+        return string.IsNullOrWhiteSpace(local) ? "User" : local;
+    }
 }
 
 public static class UserMappings
@@ -101,7 +116,9 @@ public static class UserMappings
         user.Email,
         user.MobileNumber,
         user.ProfileImageUrl,
+        user.CommunityId,
         user.Role,
+        string.Equals(user.Role, UserRole.Admin, StringComparison.OrdinalIgnoreCase),
         user.AccountStatus,
         user.CreatedAt,
         user.UpdatedAt);

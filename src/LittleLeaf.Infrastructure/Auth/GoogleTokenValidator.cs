@@ -20,8 +20,8 @@ public sealed class GoogleTokenValidator : IGoogleTokenValidator
     {
         if (_bypassValidation && idToken.StartsWith("dev:", StringComparison.OrdinalIgnoreCase))
         {
-            // Development helper: idToken format "dev:subject:email:First:Last"
-            var parts = idToken.Split(':', 5);
+            // Development helper: idToken format "dev:subject:email:First:Last[:pictureUrl]"
+            var parts = idToken.Split(':', 6);
             if (parts.Length < 3)
                 throw new UnauthorizedException("Invalid development Google token format.");
 
@@ -29,8 +29,8 @@ public sealed class GoogleTokenValidator : IGoogleTokenValidator
                 parts[1],
                 parts[2],
                 parts.Length > 3 ? parts[3] : "Dev",
-                parts.Length > 4 ? parts[4] : "User",
-                null,
+                parts.Length > 4 ? parts[4] : null,
+                parts.Length > 5 ? parts[5] : null,
                 true);
         }
 

@@ -14,16 +14,22 @@ public sealed record UserDto(
     string Email,
     string? MobileNumber,
     string? ProfileImageUrl,
+    Guid? CommunityId,
     string Role,
+    bool IsAdmin,
     string AccountStatus,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+/// <summary>
+/// Profile completion fields only. Name/email/picture come from Google login and are ignored here.
+/// </summary>
 public sealed record UpdateUserRequest(
-    string FirstName,
-    string? LastName,
     string? MobileNumber,
-    string? ProfileImageUrl);
+    Guid? CommunityId,
+    string? FirstName = null,
+    string? LastName = null,
+    string? ProfileImageUrl = null);
 
 public sealed record AddressDto(
     Guid AddressId,

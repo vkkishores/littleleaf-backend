@@ -21,15 +21,18 @@ public sealed class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
     private readonly IUserAddressRepository _addressRepository;
+    private readonly ICommunityRepository _communityRepository;
     private readonly ICurrentUserService _currentUser;
 
     public UserService(
         IUserRepository userRepository,
         IUserAddressRepository addressRepository,
+        ICommunityRepository communityRepository,
         ICurrentUserService currentUser)
     {
         _userRepository = userRepository;
         _addressRepository = addressRepository;
+        _communityRepository = communityRepository;
         _currentUser = currentUser;
     }
 
@@ -41,14 +44,23 @@ public sealed class UserService : IUserService
 
     public async Task<UserDto> UpdateMeAsync(UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.FirstName))
-            throw new ValidationException("First name is required.");
-
         var user = await GetRequiredCurrentUserAsync(cancellationToken);
-        user.FirstName = request.FirstName.Trim();
-        user.LastName = request.LastName?.Trim();
-        user.MobileNumber = request.MobileNumber?.Trim();
-        user.ProfileImageUrl = request.ProfileImageUrl;
+
+        // firstName / lastName / email / profileImageUrl / role are Google- or admin-sourced — ignore client values.
+        user.MobileNumber = string.IsNullOrWhiteSpace(request.MobileNumber) ? null : request.MobileNumber.Trim();
+
+        if (request.CommunityId.HasValue)
+        {
+            var community = await _communityRepository.GetByIdAsync(request.CommunityId.Value, cancellationToken);
+            if (community is null || !community.IsActive)
+                throw new ValidationException("Community not found or inactive.");
+            user.CommunityId = request.CommunityId;
+        }
+        else
+        {
+            user.CommunityId = null;
+        }
+
         user.UpdatedAt = DateTimeOffset.UtcNow;
         await _userRepository.UpdateAsync(user, cancellationToken);
         return UserMappings.ToDto(user);

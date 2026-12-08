@@ -95,7 +95,19 @@ The Next.js app at `D:\WorkLocation\littleleaf` should:
 
 - Auth: `POST /api/auth/google`
 - Users: `GET/PUT /api/users/me`, addresses under `/api/users/me/addresses`
+- Communities: `GET /api/communities`, `GET /api/communities/{id}`, `POST /api/communities` (Admin only)
 - Books / Listings / Discovery / Rentals / Payments / Notifications / Dashboards as in the BRD
+
+## Promoting an Admin
+
+There is no public admin signup. Google auth always creates `USER`. Promote an existing account in Postgres:
+
+```sql
+UPDATE users SET role = 'ADMIN', updated_at = NOW()
+WHERE LOWER(email) = LOWER('you@example.com');
+```
+
+Then sign in again so the JWT includes role `ADMIN`. The seed script already promotes `vkkishore.s@gmail.com` when present.
 
 ## Tests
 
@@ -106,5 +118,6 @@ dotnet test
 ## Notes
 
 - Schema applied automatically on API startup from `001_schema.sql` (and also on first Postgres volume init)
+- Communities are seeded on startup; users can set `communityId` via `PUT /api/users/me`
 - Listing quantity is reserved on **approve** and released on cancel (post-approve); return restores quantity
 - Payment gateway integration is intentionally out of scope; payments are tracked as `PENDING` / `REFUND_PENDING`

@@ -1,6 +1,7 @@
 using FluentValidation;
 using LittleLeaf.Application.Auth;
 using LittleLeaf.Application.Books;
+using LittleLeaf.Application.Communities;
 using LittleLeaf.Application.Dashboards;
 using LittleLeaf.Application.Discovery;
 using LittleLeaf.Application.Genres;
@@ -24,6 +25,7 @@ public static class DependencyInjection
         services.AddScoped<IListingService, ListingService>();
         services.AddScoped<IDiscoveryService, DiscoveryService>();
         services.AddScoped<IGenreService, GenreService>();
+        services.AddScoped<ICommunityService, CommunityService>();
         services.AddScoped<IRentalService, RentalService>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<INotificationService, NotificationService>();

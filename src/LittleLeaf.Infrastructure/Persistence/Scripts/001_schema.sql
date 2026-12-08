@@ -312,3 +312,56 @@ INSERT INTO genres (name, display_order) VALUES
     ('Technology', 12),
     ('Other', 99)
 ON CONFLICT (name) DO NOTHING;
+
+-- 13. COMMUNITIES
+CREATE TABLE IF NOT EXISTS communities (
+    community_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(150) NOT NULL UNIQUE,
+    description TEXT,
+    address_line1 VARCHAR(255) NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+    country VARCHAR(100) NOT NULL DEFAULT 'India',
+    latitude NUMERIC(10,7),
+    longitude NUMERIC(10,7),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+    CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180)
+);
+
+CREATE INDEX IF NOT EXISTS idx_communities_active_name
+    ON communities(is_active, name);
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS community_id UUID NULL REFERENCES communities(community_id);
+
+CREATE INDEX IF NOT EXISTS idx_users_community_id ON users(community_id);
+
+-- Keep seed to a single community; clear refs so DELETE is safe on re-run.
+UPDATE users SET community_id = NULL WHERE community_id IS NOT NULL;
+DELETE FROM communities;
+INSERT INTO communities (
+    name, description, address_line1, city, state, postal_code, country, latitude, longitude, is_active
+) VALUES
+    (
+        'The Regent',
+        NULL,
+        'Opp New Muncipal Office, Old Mumbai Highway, Serilingampalle',
+        'Hyderabad',
+        'Telangana',
+        '500019',
+        'India',
+        17.4932000,
+        78.3180000,
+        TRUE
+    )
+ON CONFLICT (name) DO NOTHING;
+
+-- Promote selected emails to ADMIN (no public admin signup). Edit list as needed.
+UPDATE users
+SET role = 'ADMIN',
+    updated_at = NOW()
+WHERE LOWER(email) = LOWER('vkkishore.s@gmail.com');
