@@ -31,7 +31,6 @@ public sealed class ListingsController : ControllerBase
     public async Task<ActionResult<OwnerListingSummaryDto>> GetSummary(CancellationToken cancellationToken)
         => Ok(await _listingService.GetMySummaryAsync(cancellationToken));
 
-    [AllowAnonymous]
     [HttpGet("{listingId:guid}")]
     public async Task<ActionResult<ListingDto>> GetById(Guid listingId, CancellationToken cancellationToken)
         => Ok(await _listingService.GetByIdAsync(listingId, cancellationToken));

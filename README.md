@@ -64,10 +64,30 @@ Uses `appsettings.json` (`Host=localhost;Port=5435`) and listens on http://local
 
 Edit `src/LittleLeaf.API/appsettings.json` or use env vars / compose `environment`:
 
-- `ConnectionStrings:Default`
-- `Jwt:Key`
-- `Google:ClientId` (your Google OAuth web client ID)
-- Set `Google:BypassValidation` to `false` outside local dev
+- `ConnectionStrings:Default` (`ConnectionStrings__Default`)
+- `Jwt:Key` (`Jwt__Key`) — required, minimum 32 bytes; default dev key is rejected in `Production`
+- `Google:ClientId` (`Google__ClientId`) — your Google OAuth web client ID
+- `Google:BypassValidation` (`Google__BypassValidation`) — `false` by default in `appsettings.json` and always ignored in `Production` (`true` only in `appsettings.Development.json` / local Docker dev)
+
+- `Service:ApiKey` (`Service__ApiKey`) — required, minimum 32 bytes; shared secret for the Next.js BFF. The dev placeholder is rejected in `Production`.
+- `Jwt:ExpiryMinutes` — `60` by default.
+- `Cors:Origins` — empty by default. Only `appsettings.Development.json` allows `http://localhost:3000`.
+
+### Authentication & Security
+
+### Authentication & Security
+
+Every `/api/*` request needs two headers:
+
+- `X-Internal-Api-Key: <Service:ApiKey>` — server-only key for the Next.js BFF. Missing or wrong key returns `401` with code `SERVICE_KEY_REQUIRED`. `OPTIONS` requests are exempt.
+- `Authorization: Bearer <accessToken>` — the user JWT from `POST /api/auth/google`, enforced by a global `FallbackPolicy`. Exempt: `POST /api/auth/google` and `POST /api/auth/login` (they need only the service key).
+
+Other rules:
+
+- Admin endpoints (`POST /api/communities`, `GET /api/dashboard/admin`) additionally require role `ADMIN`.
+- `GET /health` is anonymous (no headers needed).
+- `POST /api/auth/google` and `/login` are rate-limited to 20 requests per minute per client IP (`429` when exceeded).
+- Browsers do not call this API directly. The Next.js BFF calls it server-side.
 
 ### Dev auth (local only)
 
@@ -108,6 +128,31 @@ WHERE LOWER(email) = LOWER('you@example.com');
 ```
 
 Then sign in again so the JWT includes role `ADMIN`. The seed script already promotes `vkkishore.s@gmail.com` when present.
+
+## Production deployment (Azure VM)
+
+1. Create `.env` in the repo root on the VM (git-ignored):
+
+```env
+POSTGRES_PASSWORD=<strong-password>
+JWT_KEY=<random-64-char-secret>
+SERVICE_API_KEY=<random-64-char-secret>
+GOOGLE_CLIENT_ID=<google-oauth-web-client-id>
+```
+
+2. Start the production stack. Stop the dev stack first, because both files use the same container names:
+
+```bash
+docker compose down
+docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+```
+
+3. Network rules:
+   - Postgres publishes no port.
+   - The API binds to `127.0.0.1:8080` only. If the Next.js BFF runs on another host, add a TLS reverse proxy and allow only that host.
+   - Azure NSG: deny inbound `5432`, `5435`, and `8080` from the internet.
+
+4. Swagger is disabled in Production. `Google:BypassValidation` is forced off.
 
 ## Tests
 

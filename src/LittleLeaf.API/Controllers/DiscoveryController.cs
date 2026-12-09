@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LittleLeaf.API.Controllers;
 
 [ApiController]
-[AllowAnonymous]
+[Authorize]
 [Route("api/discovery")]
 public sealed class DiscoveryController : ControllerBase
 {

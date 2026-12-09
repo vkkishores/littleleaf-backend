@@ -21,7 +21,6 @@ public sealed class BooksController : ControllerBase
     public async Task<ActionResult<BookDto>> Create([FromBody] CreateBookRequest request, CancellationToken cancellationToken)
         => Ok(await _bookService.CreateAsync(request, cancellationToken));
 
-    [AllowAnonymous]
     [HttpGet]
     public async Task<ActionResult<PagedResult<BookDto>>> Get(
         [FromQuery] string? search,
@@ -31,7 +30,6 @@ public sealed class BooksController : ControllerBase
         CancellationToken cancellationToken = default)
         => Ok(await _bookService.GetAsync(search, genre, page, pageSize, cancellationToken));
 
-    [AllowAnonymous]
     [HttpGet("{bookId:guid}")]
     public async Task<ActionResult<BookDto>> GetById(Guid bookId, CancellationToken cancellationToken)
         => Ok(await _bookService.GetByIdAsync(bookId, cancellationToken));

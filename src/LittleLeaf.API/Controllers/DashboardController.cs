@@ -25,6 +25,7 @@ public sealed class DashboardController : ControllerBase
         => Ok(await _dashboardService.GetRenterAsync(cancellationToken));
 
     [HttpGet("admin")]
+    [Authorize(Roles = "ADMIN")]
     public async Task<ActionResult<object>> Admin(CancellationToken cancellationToken)
         => Ok(await _dashboardService.GetAdminAsync(cancellationToken));
 }

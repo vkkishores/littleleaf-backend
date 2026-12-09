@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LittleLeaf.API.Controllers;
 
 [ApiController]
-[AllowAnonymous]
+[Authorize]
 [Route("api/genres")]
 public sealed class GenresController : ControllerBase
 {

@@ -36,7 +36,8 @@ services:
       Jwt__Issuer: LittleLeaf
       Jwt__Audience: LittleLeaf
       Jwt__Key: LittleLeaf_Dev_Secret_Key_Change_In_Production_32chars+
-      Jwt__ExpiryMinutes: "10080"
+      Jwt__ExpiryMinutes: "60"
+      Service__ApiKey: "LittleLeaf_Dev_Service_Key_Change_In_Production_32+"
       Google__BypassValidation: "true"
       Google__ClientId: ""
       Cors__Origins__0: http://localhost:3000

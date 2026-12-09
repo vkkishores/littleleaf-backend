@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using LittleLeaf.API.Middleware;
 using LittleLeaf.API.Services;
 using LittleLeaf.Application;
@@ -5,13 +6,14 @@ using LittleLeaf.Application.Common;
 using LittleLeaf.Infrastructure;
 using LittleLeaf.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.OpenApi.Models;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddApplication();
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddControllers();
@@ -35,6 +37,15 @@ builder.Services.AddSwaggerGen(options =>
         BearerFormat = "JWT"
     });
 
+    options.AddSecurityDefinition(ServiceKeyMiddleware.HeaderName, new OpenApiSecurityScheme
+    {
+        Description = "Server-to-server key used by the Next.js BFF.",
+        Name = ServiceKeyMiddleware.HeaderName,
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.ApiKey
+    });
+
+    // One requirement object with both schemes means both headers are required together.
     options.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
         {
@@ -47,20 +58,48 @@ builder.Services.AddSwaggerGen(options =>
                 }
             },
             Array.Empty<string>()
+        },
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = ServiceKeyMiddleware.HeaderName
+                }
+            },
+            Array.Empty<string>()
         }
     });
 });
 
-builder.Services.AddCors(options =>
+// CORS is only enabled when origins are configured. The browser calls the BFF, not this API.
+var corsOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? Array.Empty<string>();
+if (corsOrigins.Length > 0)
 {
-    options.AddPolicy("Frontend", policy =>
+    builder.Services.AddCors(options =>
     {
-        var origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
-                      ?? new[] { "http://localhost:3000" };
-        policy.WithOrigins(origins)
-            .AllowAnyHeader()
-            .AllowAnyMethod();
+        options.AddPolicy("Frontend", policy =>
+        {
+            policy.WithOrigins(corsOrigins)
+                .AllowAnyHeader()
+                .AllowAnyMethod();
+        });
     });
+}
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 var app = builder.Build();
@@ -72,6 +111,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseMiddleware<ServiceKeyMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
@@ -90,9 +130,16 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/uploads"
 });
 
-app.UseCors("Frontend");
+if (corsOrigins.Length > 0)
+{
+    app.UseCors("Frontend");
+}
+
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapControllers();
 
 app.Run();

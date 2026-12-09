@@ -2,6 +2,7 @@ using Google.Apis.Auth;
 using LittleLeaf.Application.Abstractions.Auth;
 using LittleLeaf.Domain.Exceptions;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 
 namespace LittleLeaf.Infrastructure.Auth;
 
@@ -9,16 +10,19 @@ public sealed class GoogleTokenValidator : IGoogleTokenValidator
 {
     private readonly string _clientId;
     private readonly bool _bypassValidation;
+    private readonly IHostEnvironment _environment;
 
-    public GoogleTokenValidator(IConfiguration configuration)
+    public GoogleTokenValidator(IConfiguration configuration, IHostEnvironment environment)
     {
+        _environment = environment;
         _clientId = configuration["Google:ClientId"] ?? string.Empty;
-        _bypassValidation = string.Equals(configuration["Google:BypassValidation"], "true", StringComparison.OrdinalIgnoreCase);
+        _bypassValidation = !environment.IsProduction()
+            && string.Equals(configuration["Google:BypassValidation"], "true", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<GoogleIdentity> ValidateAsync(string idToken, CancellationToken cancellationToken = default)
     {
-        if (_bypassValidation && idToken.StartsWith("dev:", StringComparison.OrdinalIgnoreCase))
+        if (_bypassValidation && !_environment.IsProduction() && idToken.StartsWith("dev:", StringComparison.OrdinalIgnoreCase))
         {
             // Development helper: idToken format "dev:subject:email:First:Last[:pictureUrl]"
             var parts = idToken.Split(':', 6);

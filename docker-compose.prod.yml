@@ -1,0 +1,65 @@
+# Production stack for the Azure VM.
+#
+# Usage (run from the repo root on the VM):
+#   docker compose -f docker-compose.prod.yml --env-file .env up -d --build
+#
+# Required variables in .env (never committed):
+#   POSTGRES_PASSWORD   database password
+#   JWT_KEY             JWT signing key, at least 32 bytes
+#   SERVICE_API_KEY     shared secret for the Next.js BFF, at least 32 bytes
+# Optional:
+#   GOOGLE_CLIENT_ID    Google OAuth web client ID
+#
+# This is a standalone file (not an override) because Compose merges `ports`
+# lists, which would keep the public database port from docker-compose.yml.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: littleleaf-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: littleleaf
+      POSTGRES_USER: littleleaf
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    # No `ports` section: the database is reachable only from the Docker network.
+    volumes:
+      - littleleaf_pgdata:/var/lib/postgresql/data
+      - ./src/LittleLeaf.Infrastructure/Persistence/Scripts/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U littleleaf -d littleleaf"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: littleleaf-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      # Loopback only. If the BFF runs on another host, put a TLS reverse proxy in front instead.
+      - "127.0.0.1:8080:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=postgres;Port=5432;Database=littleleaf;Username=littleleaf;Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      Jwt__Issuer: LittleLeaf
+      Jwt__Audience: LittleLeaf
+      Jwt__Key: ${JWT_KEY:?JWT_KEY is required}
+      Jwt__ExpiryMinutes: "60"
+      Service__ApiKey: ${SERVICE_API_KEY:?SERVICE_API_KEY is required}
+      Google__ClientId: ${GOOGLE_CLIENT_ID:-}
+      Google__BypassValidation: "false"
+      Storage__RootPath: /app/uploads
+      Storage__PublicBasePath: /uploads
+    volumes:
+      - littleleaf_uploads:/app/uploads
+
+volumes:
+  littleleaf_pgdata:
+  littleleaf_uploads:

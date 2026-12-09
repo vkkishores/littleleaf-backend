@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace LittleLeaf.API.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/communities")]
 public sealed class CommunitiesController : ControllerBase
 {
@@ -16,12 +17,10 @@ public sealed class CommunitiesController : ControllerBase
     }
 
     [HttpGet]
-    [AllowAnonymous]
     public async Task<ActionResult<IReadOnlyList<CommunityDto>>> GetActive(CancellationToken cancellationToken)
         => Ok(await _communityService.GetActiveAsync(cancellationToken));
 
     [HttpGet("{communityId:guid}")]
-    [AllowAnonymous]
     public async Task<ActionResult<CommunityDto>> GetById(Guid communityId, CancellationToken cancellationToken)
         => Ok(await _communityService.GetByIdAsync(communityId, cancellationToken));
 
