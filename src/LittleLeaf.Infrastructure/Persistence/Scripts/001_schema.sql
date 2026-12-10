@@ -388,6 +388,25 @@ CREATE TABLE IF NOT EXISTS community_requests (
 CREATE INDEX IF NOT EXISTS idx_community_requests_status
     ON community_requests(status, created_at DESC);
 
+-- 15. EMAIL TEMPLATES
+CREATE TABLE IF NOT EXISTS email_templates (
+    template_key VARCHAR(100) PRIMARY KEY,
+    subject VARCHAR(300) NOT NULL,
+    body TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO email_templates (template_key, subject, body, is_active)
+VALUES (
+    'WELCOME_EMAIL',
+    'Welcome to LittleLeaf!',
+    E'Hi {{FirstName}},\n\nThank you for registering with LittleLeaf! We are delighted to welcome you to our community of book lovers.\n\nBooks open doors to new worlds, spark fresh ideas, and stay with us long after the last page is turned. Every story shared within a community brings neighbours closer together and keeps the joy of reading alive.\n\nHappy reading!\n\nWarm regards,\nLittleLeaf Admin Team',
+    TRUE
+)
+ON CONFLICT (template_key) DO NOTHING;
+
 -- Promote selected emails to ADMIN (no public admin signup). Edit list as needed.
 UPDATE users
 SET role = 'ADMIN',

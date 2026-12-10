@@ -35,6 +35,7 @@ public static class DependencyInjection
         services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<ICommunityRepository, CommunityRepository>();
         services.AddScoped<ICommunityRequestRepository, CommunityRequestRepository>();
+        services.AddScoped<IEmailTemplateRepository, EmailTemplateRepository>();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
