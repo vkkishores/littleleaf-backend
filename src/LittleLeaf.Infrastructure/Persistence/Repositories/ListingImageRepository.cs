@@ -20,7 +20,7 @@ public sealed class ListingImageRepository : RepositoryBase, IListingImageReposi
     {
         var (conn, tx) = await GetConnectionAsync(cancellationToken);
         var items = await conn.QueryAsync<ListingImage>(new CommandDefinition(
-            SelectSql + " WHERE listing_id = @listingId ORDER BY display_order, created_at",
+            SelectSql + " WHERE listing_id = @listingId ORDER BY is_cover DESC, display_order, created_at",
             new { listingId }, tx, cancellationToken: cancellationToken));
         return items.ToList();
     }

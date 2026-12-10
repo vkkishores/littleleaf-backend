@@ -25,14 +25,25 @@ public sealed class CommunityRepository : RepositoryBase, ICommunityRepository
         FROM communities
         """;
 
-    public async Task<IReadOnlyList<Community>> GetActiveAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Community>> GetActiveAsync(string? search = null, CancellationToken cancellationToken = default)
     {
         var (conn, tx) = await GetConnectionAsync(cancellationToken);
-        var items = await conn.QueryAsync<Community>(new CommandDefinition(
-            SelectSql + " WHERE is_active = TRUE ORDER BY name ASC",
-            transaction: tx,
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            var items = await conn.QueryAsync<Community>(new CommandDefinition(
+                SelectSql + " WHERE is_active = TRUE ORDER BY name ASC",
+                transaction: tx,
+                cancellationToken: cancellationToken));
+            return items.ToList();
+        }
+
+        var pattern = $"%{search.Trim()}%";
+        var filtered = await conn.QueryAsync<Community>(new CommandDefinition(
+            SelectSql + " WHERE is_active = TRUE AND (name ILIKE @pattern OR city ILIKE @pattern) ORDER BY name ASC",
+            new { pattern },
+            tx,
             cancellationToken: cancellationToken));
-        return items.ToList();
+        return filtered.ToList();
     }
 
     public async Task<Community?> GetByIdAsync(Guid communityId, CancellationToken cancellationToken = default)

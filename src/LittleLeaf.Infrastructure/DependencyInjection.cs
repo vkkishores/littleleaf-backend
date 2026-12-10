@@ -1,10 +1,12 @@
 using System.Text;
 using LittleLeaf.Application.Abstractions.Auth;
+using LittleLeaf.Application.Abstractions.Email;
 using LittleLeaf.Application.Abstractions.Persistence;
 using LittleLeaf.Application.Abstractions.Storage;
 using LittleLeaf.Application.Auth;
 using LittleLeaf.Application.Common;
 using LittleLeaf.Infrastructure.Auth;
+using LittleLeaf.Infrastructure.Email;
 using LittleLeaf.Infrastructure.Persistence;
 using LittleLeaf.Infrastructure.Persistence.Repositories;
 using LittleLeaf.Infrastructure.Storage;
@@ -21,6 +23,7 @@ public static class DependencyInjection
     {
         DapperTypeHandlers.Register();
         services.Configure<JwtOptions>(configuration.GetSection(JwtOptions.SectionName));
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
 
         services.AddScoped<IDbConnectionFactory, DbConnectionFactory>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -31,6 +34,8 @@ public static class DependencyInjection
         services.AddScoped<IListingImageRepository, ListingImageRepository>();
         services.AddScoped<IGenreRepository, GenreRepository>();
         services.AddScoped<ICommunityRepository, CommunityRepository>();
+        services.AddScoped<ICommunityRequestRepository, CommunityRequestRepository>();
+        services.AddScoped<IEmailSender, SmtpEmailSender>();
         services.AddScoped<IRentalRepository, RentalRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();

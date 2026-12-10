@@ -49,14 +49,12 @@ public sealed class AuthService : IAuthService
         if (!identity.EmailVerified)
             throw new UnauthorizedException("Google email is not verified.");
 
-        var firstName = ResolveFirstName(identity);
-        var lastName = string.IsNullOrWhiteSpace(identity.FamilyName) ? null : identity.FamilyName.Trim();
-
         var user = await _userRepository.GetByGoogleSubjectAsync(identity.Subject, cancellationToken)
                    ?? await _userRepository.GetByEmailAsync(identity.Email, cancellationToken);
 
         if (user is null)
         {
+            var (firstName, lastName) = ResolveName(identity);
             user = new User
             {
                 UserId = Guid.NewGuid(),
@@ -65,6 +63,7 @@ public sealed class AuthService : IAuthService
                 Email = identity.Email.Trim(),
                 MobileNumber = null,
                 CommunityId = null,
+                WhatsappNotificationsEnabled = false,
                 GoogleSubject = identity.Subject,
                 ProfileImageUrl = identity.PictureUrl,
                 Role = UserRole.User,
@@ -74,18 +73,8 @@ public sealed class AuthService : IAuthService
             };
             user = await _userRepository.InsertAsync(user, cancellationToken);
         }
-        else
-        {
-            // Refresh Google-sourced profile fields on every login.
-            // Do not overwrite mobileNumber, communityId, addresses, or role.
-            user.GoogleSubject = identity.Subject;
-            user.Email = identity.Email.Trim();
-            user.FirstName = firstName;
-            user.LastName = lastName;
-            user.ProfileImageUrl = identity.PictureUrl;
-            user.UpdatedAt = DateTimeOffset.UtcNow;
-            await _userRepository.UpdateAsync(user, cancellationToken);
-        }
+        // Existing user: do NOT overwrite name, email, or profile fields on login.
+        // Admin or user profile updates remain the source of truth.
 
         if (!string.Equals(user.AccountStatus, AccountStatus.Active, StringComparison.OrdinalIgnoreCase))
             throw new ForbiddenException("Account is not active.");
@@ -97,13 +86,23 @@ public sealed class AuthService : IAuthService
             UserMappings.ToDto(user));
     }
 
-    private static string ResolveFirstName(GoogleIdentity identity)
+    private static (string FirstName, string? LastName) ResolveName(GoogleIdentity identity)
     {
         if (!string.IsNullOrWhiteSpace(identity.GivenName))
-            return identity.GivenName.Trim();
+        {
+            var last = string.IsNullOrWhiteSpace(identity.FamilyName) ? null : identity.FamilyName.Trim();
+            return (identity.GivenName.Trim(), last);
+        }
+
+        if (!string.IsNullOrWhiteSpace(identity.FullName))
+        {
+            var parts = identity.FullName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length > 0)
+                return (parts[0], parts.Length > 1 ? parts[1].Trim() : null);
+        }
 
         var local = identity.Email.Split('@')[0];
-        return string.IsNullOrWhiteSpace(local) ? "User" : local;
+        return (string.IsNullOrWhiteSpace(local) ? "User" : local, null);
     }
 }
 
@@ -117,6 +116,7 @@ public static class UserMappings
         user.MobileNumber,
         user.ProfileImageUrl,
         user.CommunityId,
+        user.WhatsappNotificationsEnabled,
         user.Role,
         string.Equals(user.Role, UserRole.Admin, StringComparison.OrdinalIgnoreCase),
         user.AccountStatus,

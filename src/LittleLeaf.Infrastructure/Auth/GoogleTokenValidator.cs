@@ -47,7 +47,8 @@ public sealed class GoogleTokenValidator : IGoogleTokenValidator
                 payload.GivenName,
                 payload.FamilyName,
                 payload.Picture,
-                payload.EmailVerified);
+                payload.EmailVerified,
+                payload.Name);
         }
         catch (Exception ex)
         {

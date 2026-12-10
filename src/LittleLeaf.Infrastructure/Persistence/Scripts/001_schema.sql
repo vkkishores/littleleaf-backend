@@ -310,6 +310,9 @@ INSERT INTO genres (name, display_order) VALUES
     ('Education', 10),
     ('Self-help', 11),
     ('Technology', 12),
+    ('Suspense', 13),
+    ('Court Room', 14),
+    ('Motivational', 15),
     ('Other', 99)
 ON CONFLICT (name) DO NOTHING;
 
@@ -338,11 +341,11 @@ CREATE INDEX IF NOT EXISTS idx_communities_active_name
 ALTER TABLE users
     ADD COLUMN IF NOT EXISTS community_id UUID NULL REFERENCES communities(community_id);
 
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS whatsapp_notifications_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
 CREATE INDEX IF NOT EXISTS idx_users_community_id ON users(community_id);
 
--- Keep seed to a single community; clear refs so DELETE is safe on re-run.
-UPDATE users SET community_id = NULL WHERE community_id IS NOT NULL;
-DELETE FROM communities;
 INSERT INTO communities (
     name, description, address_line1, city, state, postal_code, country, latitude, longitude, is_active
 ) VALUES
@@ -359,6 +362,31 @@ INSERT INTO communities (
         TRUE
     )
 ON CONFLICT (name) DO NOTHING;
+
+-- 14. COMMUNITY REQUESTS
+CREATE TABLE IF NOT EXISTS community_requests (
+    request_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    requested_by_user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    name VARCHAR(150) NOT NULL,
+    description TEXT,
+    address_line1 VARCHAR(255) NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    state VARCHAR(100),
+    postal_code VARCHAR(20),
+    country VARCHAR(100) NOT NULL DEFAULT 'India',
+    latitude NUMERIC(10,7),
+    longitude NUMERIC(10,7),
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reviewed_at TIMESTAMPTZ,
+    reviewed_by_user_id UUID NULL REFERENCES users(user_id),
+
+    CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90),
+    CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180)
+);
+
+CREATE INDEX IF NOT EXISTS idx_community_requests_status
+    ON community_requests(status, created_at DESC);
 
 -- Promote selected emails to ADMIN (no public admin signup). Edit list as needed.
 UPDATE users

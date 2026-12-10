@@ -15,20 +15,19 @@ public sealed record UserDto(
     string? MobileNumber,
     string? ProfileImageUrl,
     Guid? CommunityId,
+    bool WhatsappNotificationsEnabled,
     string Role,
     bool IsAdmin,
     string AccountStatus,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-/// <summary>
-/// Profile completion fields only. Name/email/picture come from Google login and are ignored here.
-/// </summary>
 public sealed record UpdateUserRequest(
+    string FirstName,
+    string? LastName,
     string? MobileNumber,
     Guid? CommunityId,
-    string? FirstName = null,
-    string? LastName = null,
+    bool WhatsappNotificationsEnabled = false,
     string? ProfileImageUrl = null);
 
 public sealed record AddressDto(

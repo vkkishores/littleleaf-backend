@@ -12,7 +12,8 @@ public sealed class UserRepository : RepositoryBase, IUserRepository
     private const string SelectSql = """
         SELECT user_id AS UserId, first_name AS FirstName, last_name AS LastName, email AS Email,
                mobile_number AS MobileNumber, google_subject AS GoogleSubject, profile_image_url AS ProfileImageUrl,
-               community_id AS CommunityId, role AS Role, account_status AS AccountStatus,
+               community_id AS CommunityId, whatsapp_notifications_enabled AS WhatsappNotificationsEnabled,
+               role AS Role, account_status AS AccountStatus,
                created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM users
         """;
@@ -44,10 +45,10 @@ public sealed class UserRepository : RepositoryBase, IUserRepository
         const string sql = """
             INSERT INTO users (
                 user_id, first_name, last_name, email, mobile_number, google_subject, profile_image_url,
-                community_id, role, account_status, created_at, updated_at)
+                community_id, whatsapp_notifications_enabled, role, account_status, created_at, updated_at)
             VALUES (
                 @UserId, @FirstName, @LastName, @Email, @MobileNumber, @GoogleSubject, @ProfileImageUrl,
-                @CommunityId, @Role, @AccountStatus, @CreatedAt, @UpdatedAt)
+                @CommunityId, @WhatsappNotificationsEnabled, @Role, @AccountStatus, @CreatedAt, @UpdatedAt)
             """;
         await conn.ExecuteAsync(new CommandDefinition(sql, user, tx, cancellationToken: cancellationToken));
         return user;
@@ -65,6 +66,7 @@ public sealed class UserRepository : RepositoryBase, IUserRepository
                 google_subject = @GoogleSubject,
                 profile_image_url = @ProfileImageUrl,
                 community_id = @CommunityId,
+                whatsapp_notifications_enabled = @WhatsappNotificationsEnabled,
                 role = @Role,
                 account_status = @AccountStatus,
                 updated_at = @UpdatedAt
