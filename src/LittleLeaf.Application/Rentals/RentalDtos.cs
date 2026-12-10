@@ -1,11 +1,16 @@
 namespace LittleLeaf.Application.Rentals;
 
+/// <summary>
+/// Optional fields default when omitted:
+/// Quantity = 1, RentalStartDate = today (UTC), ExpectedReturnDate = RentalStartDate + 7 days
+/// (or derived from RentalPeriodCount when that is supplied).
+/// </summary>
 public sealed record CreateRentalRequest(
     Guid ListingId,
-    int Quantity,
-    DateOnly RentalStartDate,
-    DateOnly? ExpectedReturnDate,
-    int? RentalPeriodCount);
+    int? Quantity = null,
+    DateOnly? RentalStartDate = null,
+    DateOnly? ExpectedReturnDate = null,
+    int? RentalPeriodCount = null);
 
 public sealed record RentalDto(
     Guid RentalId,
