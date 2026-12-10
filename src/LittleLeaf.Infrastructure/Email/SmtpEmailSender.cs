@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Mail;
+using System.Text;
 using LittleLeaf.Application.Abstractions.Email;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -17,29 +18,28 @@ public sealed class SmtpEmailSender : IEmailSender
         _logger = logger;
     }
 
-    public async Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
+    public Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
+        => SendAsync(new EmailMessage(toEmail, Array.Empty<string>(), subject, body), cancellationToken);
+
+    public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
         var host = _configuration["Email:SmtpHost"];
-        var configuredFrom = _configuration["Email:From"];
-        var username = _configuration["Email:Username"];
-        var from = !string.IsNullOrWhiteSpace(configuredFrom)
-            ? configuredFrom
-            : !string.IsNullOrWhiteSpace(username)
-                ? username
-                : "venkat.streamer@gmail.com";
+        var from = ResolveFrom();
 
         if (string.IsNullOrWhiteSpace(host))
         {
             _logger.LogInformation(
-                "SMTP not configured (Email:SmtpHost is empty). Would send email from {From} to {To} | Subject: {Subject} | Body: {Body}",
+                "SMTP not configured (Email:SmtpHost is empty). Would send email from {From} to {To} cc {Cc} | Subject: {Subject} | Body: {Body}",
                 from,
-                toEmail,
-                subject,
-                body);
+                message.To,
+                string.Join(", ", message.Cc),
+                message.Subject,
+                message.TextBody);
             return;
         }
 
         var port = int.TryParse(_configuration["Email:SmtpPort"], out var parsedPort) ? parsedPort : 587;
+        var username = _configuration["Email:Username"];
         var password = _configuration["Email:Password"];
         var enableSsl = !string.Equals(_configuration["Email:EnableSsl"], "false", StringComparison.OrdinalIgnoreCase);
 
@@ -51,14 +51,45 @@ public sealed class SmtpEmailSender : IEmailSender
         if (!string.IsNullOrWhiteSpace(username))
             client.Credentials = new NetworkCredential(username, password);
 
-        using var message = new MailMessage(from, toEmail, subject, body);
+        using var mail = new MailMessage
+        {
+            From = new MailAddress(from),
+            Subject = message.Subject,
+            SubjectEncoding = Encoding.UTF8,
+            Body = message.TextBody,
+            BodyEncoding = Encoding.UTF8,
+            IsBodyHtml = false
+        };
+        mail.To.Add(message.To);
+        foreach (var cc in message.Cc)
+        {
+            if (!string.IsNullOrWhiteSpace(cc))
+                mail.CC.Add(cc);
+        }
+
+        if (!string.IsNullOrWhiteSpace(message.HtmlBody))
+        {
+            mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
+                message.HtmlBody, Encoding.UTF8, "text/html"));
+        }
+
         try
         {
-            await client.SendMailAsync(message, cancellationToken);
+            await client.SendMailAsync(mail, cancellationToken);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send email to {To} with subject {Subject}", toEmail, subject);
+            _logger.LogError(ex, "Failed to send email to {To} with subject {Subject}", message.To, message.Subject);
         }
+    }
+
+    private string ResolveFrom()
+    {
+        var configuredFrom = _configuration["Email:From"];
+        if (!string.IsNullOrWhiteSpace(configuredFrom))
+            return configuredFrom;
+
+        var username = _configuration["Email:Username"];
+        return !string.IsNullOrWhiteSpace(username) ? username : "venkat.streamer@gmail.com";
     }
 }

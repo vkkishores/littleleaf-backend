@@ -1,9 +1,11 @@
+using LittleLeaf.Application.Abstractions.Email;
 using LittleLeaf.Application.Abstractions.Persistence;
 using LittleLeaf.Application.Common;
 using LittleLeaf.Domain.Entities;
 using LittleLeaf.Domain.Enums;
 using LittleLeaf.Domain.Exceptions;
 using LittleLeaf.Domain.Rentals;
+using Microsoft.Extensions.Logging;
 
 namespace LittleLeaf.Application.Rentals;
 
@@ -23,12 +25,20 @@ public interface IRentalService
 
 public sealed class RentalService : IRentalService
 {
+    private const int DefaultRentalDays = 7;
+
     private readonly IRentalRepository _rentalRepository;
     private readonly IListingRepository _listingRepository;
     private readonly IPaymentRepository _paymentRepository;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
+    private readonly IUserRepository _userRepository;
+    private readonly IBookRepository _bookRepository;
+    private readonly ICommunityRepository _communityRepository;
+    private readonly IUserAddressRepository _addressRepository;
+    private readonly IEmailSender _emailSender;
+    private readonly ILogger<RentalService> _logger;
 
     public RentalService(
         IRentalRepository rentalRepository,
@@ -36,7 +46,13 @@ public sealed class RentalService : IRentalService
         IPaymentRepository paymentRepository,
         INotificationRepository notificationRepository,
         IUnitOfWork unitOfWork,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        IUserRepository userRepository,
+        IBookRepository bookRepository,
+        ICommunityRepository communityRepository,
+        IUserAddressRepository addressRepository,
+        IEmailSender emailSender,
+        ILogger<RentalService> logger)
     {
         _rentalRepository = rentalRepository;
         _listingRepository = listingRepository;
@@ -44,6 +60,12 @@ public sealed class RentalService : IRentalService
         _notificationRepository = notificationRepository;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
+        _userRepository = userRepository;
+        _bookRepository = bookRepository;
+        _communityRepository = communityRepository;
+        _addressRepository = addressRepository;
+        _emailSender = emailSender;
+        _logger = logger;
     }
 
     public async Task<RentalDto> CreateAsync(CreateRentalRequest request, CancellationToken cancellationToken = default)
@@ -58,19 +80,27 @@ public sealed class RentalService : IRentalService
         if (listing.OwnerId == renterId)
             throw new ConflictException("A user cannot rent their own book.");
 
-        if (request.Quantity <= 0)
+        // Optional request fields with defaults.
+        var quantity = request.Quantity ?? 1;
+        if (quantity <= 0)
             throw new ValidationException("Requested quantity must be greater than zero.");
 
-        if (request.Quantity > listing.AvailableQuantity)
+        if (quantity > listing.AvailableQuantity)
             throw new ConflictException("Requested quantity exceeds available quantity.");
+
+        var rentalStartDate = request.RentalStartDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        // Default return date is 7 days out, unless a rental period count was given (then pricing derives it).
+        DateOnly? expectedReturnDate = request.ExpectedReturnDate;
+        if (expectedReturnDate is null && request.RentalPeriodCount is null)
+            expectedReturnDate = rentalStartDate.AddDays(DefaultRentalDays);
 
         var pricing = RentalPricing.Calculate(
             listing.RentalAmount,
             listing.DepositAmount,
             listing.RentalFrequency,
-            request.Quantity,
-            request.RentalStartDate,
-            request.ExpectedReturnDate,
+            quantity,
+            rentalStartDate,
+            expectedReturnDate,
             request.RentalPeriodCount);
 
         await _unitOfWork.BeginAsync(cancellationToken);
@@ -82,10 +112,10 @@ public sealed class RentalService : IRentalService
                 ListingId = listing.ListingId,
                 RenterId = renterId,
                 OwnerId = listing.OwnerId,
-                Quantity = request.Quantity,
+                Quantity = quantity,
                 RentalFrequency = listing.RentalFrequency,
                 RentalPeriodCount = pricing.PeriodCount,
-                RentalStartDate = request.RentalStartDate,
+                RentalStartDate = rentalStartDate,
                 ExpectedReturnDate = pricing.ExpectedReturnDate,
                 RentalAmountPerPeriod = pricing.RentalAmountPerPeriod,
                 DepositPerCopy = pricing.DepositPerCopy,
@@ -143,12 +173,71 @@ public sealed class RentalService : IRentalService
             }, cancellationToken);
 
             await _unitOfWork.CommitAsync(cancellationToken);
-            return await GetRequiredDtoAsync(rental.RentalId, cancellationToken);
+            var dto = await GetRequiredDtoAsync(rental.RentalId, cancellationToken);
+
+            // Post-commit: never fails or rolls back the request.
+            await TrySendRentalRequestEmailAsync(listing, dto, renterId, cancellationToken);
+            return dto;
         }
         catch
         {
             await _unitOfWork.RollbackAsync(cancellationToken);
             throw;
+        }
+    }
+
+    private async Task TrySendRentalRequestEmailAsync(BookListing listing, RentalDto rental, Guid renterId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var owner = await _userRepository.GetByIdAsync(listing.OwnerId, cancellationToken);
+            var renter = await _userRepository.GetByIdAsync(renterId, cancellationToken);
+            if (owner is null || renter is null)
+            {
+                _logger.LogWarning("Rental request email skipped for rental {RentalId}: owner or renter not found", rental.RentalId);
+                return;
+            }
+
+            var book = await _bookRepository.GetByIdAsync(listing.BookId, cancellationToken);
+
+            var ownerCommunity = owner.CommunityId is Guid ownerCommunityId
+                ? await _communityRepository.GetByIdAsync(ownerCommunityId, cancellationToken)
+                : null;
+            var renterCommunity = renter.CommunityId is Guid renterCommunityId
+                ? await _communityRepository.GetByIdAsync(renterCommunityId, cancellationToken)
+                : null;
+
+            // Owner: pickup address of the listing, else owner's default address.
+            var ownerAddress = (listing.PickupAddressId is Guid pickupId
+                                   ? await _addressRepository.GetByIdAsync(pickupId, cancellationToken)
+                                   : null)
+                               ?? await _addressRepository.GetDefaultByUserIdAsync(owner.UserId, cancellationToken);
+
+            // Requester: default address, else first saved address.
+            var renterAddress = await _addressRepository.GetDefaultByUserIdAsync(renter.UserId, cancellationToken)
+                                ?? (await _addressRepository.GetByUserIdAsync(renter.UserId, cancellationToken)).FirstOrDefault();
+
+            var data = new RentalRequestEmailData(
+                rental.RentalId,
+                rental.RequestedAt,
+                rental.BookTitle,
+                book?.Author ?? string.Empty,
+                listing.Condition,
+                listing.BookCost,
+                listing.RentalAmount,
+                listing.RentalFrequency,
+                listing.DepositAmount,
+                rental.Quantity,
+                rental.RentalStartDate,
+                rental.ExpectedReturnDate,
+                RentalRequestEmailComposer.BuildParty(owner, ownerCommunity, ownerAddress),
+                RentalRequestEmailComposer.BuildParty(renter, renterCommunity, renterAddress));
+
+            await _emailSender.SendAsync(RentalRequestEmailComposer.Compose(data), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send rental request email for rental {RentalId}", rental.RentalId);
         }
     }
 
