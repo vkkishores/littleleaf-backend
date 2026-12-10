@@ -20,10 +20,19 @@ public sealed class SmtpEmailSender : IEmailSender
     public async Task SendAsync(string toEmail, string subject, string body, CancellationToken cancellationToken = default)
     {
         var host = _configuration["Email:SmtpHost"];
+        var configuredFrom = _configuration["Email:From"];
+        var username = _configuration["Email:Username"];
+        var from = !string.IsNullOrWhiteSpace(configuredFrom)
+            ? configuredFrom
+            : !string.IsNullOrWhiteSpace(username)
+                ? username
+                : "venkat.streamer@gmail.com";
+
         if (string.IsNullOrWhiteSpace(host))
         {
             _logger.LogInformation(
-                "SMTP not configured (Email:SmtpHost is empty). Would send email to {To} | Subject: {Subject} | Body: {Body}",
+                "SMTP not configured (Email:SmtpHost is empty). Would send email from {From} to {To} | Subject: {Subject} | Body: {Body}",
+                from,
                 toEmail,
                 subject,
                 body);
@@ -31,9 +40,7 @@ public sealed class SmtpEmailSender : IEmailSender
         }
 
         var port = int.TryParse(_configuration["Email:SmtpPort"], out var parsedPort) ? parsedPort : 587;
-        var username = _configuration["Email:Username"];
         var password = _configuration["Email:Password"];
-        var from = _configuration["Email:From"] ?? username ?? "noreply@littleleaf.local";
         var enableSsl = !string.Equals(_configuration["Email:EnableSsl"], "false", StringComparison.OrdinalIgnoreCase);
 
         using var client = new SmtpClient(host, port)
