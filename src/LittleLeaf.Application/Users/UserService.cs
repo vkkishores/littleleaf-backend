@@ -44,10 +44,16 @@ public sealed class UserService : IUserService
 
     public async Task<UserDto> UpdateMeAsync(UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(request.FirstName))
+            throw new ValidationException("First name is required.");
+
         var user = await GetRequiredCurrentUserAsync(cancellationToken);
 
-        // firstName / lastName / email / profileImageUrl / role are Google- or admin-sourced — ignore client values.
+        // Email and role are strictly read-only here.
+        user.FirstName = request.FirstName.Trim();
+        user.LastName = string.IsNullOrWhiteSpace(request.LastName) ? null : request.LastName.Trim();
         user.MobileNumber = string.IsNullOrWhiteSpace(request.MobileNumber) ? null : request.MobileNumber.Trim();
+        user.WhatsappNotificationsEnabled = request.WhatsappNotificationsEnabled;
 
         if (request.CommunityId.HasValue)
         {
@@ -60,6 +66,11 @@ public sealed class UserService : IUserService
         {
             user.CommunityId = null;
         }
+
+        if (request.ProfileImageUrl is not null)
+            user.ProfileImageUrl = string.IsNullOrWhiteSpace(request.ProfileImageUrl)
+                ? null
+                : request.ProfileImageUrl.Trim();
 
         user.UpdatedAt = DateTimeOffset.UtcNow;
         await _userRepository.UpdateAsync(user, cancellationToken);

@@ -11,4 +11,5 @@ public sealed record GoogleIdentity(
     string? GivenName,
     string? FamilyName,
     string? PictureUrl,
-    bool EmailVerified);
+    bool EmailVerified,
+    string? FullName = null);
