@@ -389,20 +389,203 @@ CREATE INDEX IF NOT EXISTS idx_community_requests_status
     ON community_requests(status, created_at DESC);
 
 -- 15. EMAIL TEMPLATES
+-- Placeholders: {{Name}} (HTML-encoded in html_body) and optional sections {{#Name}}...{{/Name}} (rendered only when Name has a value).
 CREATE TABLE IF NOT EXISTS email_templates (
-    template_key VARCHAR(100) PRIMARY KEY,
+    template_id UUID NOT NULL DEFAULT gen_random_uuid(),
+    template_key VARCHAR(100) NOT NULL,
     subject VARCHAR(300) NOT NULL,
-    body TEXT NOT NULL,
+    html_body TEXT NOT NULL,
+    plain_text_body TEXT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT pk_email_templates PRIMARY KEY (template_id),
+    CONSTRAINT uq_email_templates_key UNIQUE (template_key)
 );
 
-INSERT INTO email_templates (template_key, subject, body, is_active)
-VALUES (
-    'WELCOME_EMAIL',
-    'Welcome to LittleLeaf!',
-    E'Hi {{FirstName}},\n\nThank you for registering with LittleLeaf! We are delighted to welcome you to our community of book lovers.\n\nBooks open doors to new worlds, spark fresh ideas, and stay with us long after the last page is turned. Every story shared within a community brings neighbours closer together and keeps the joy of reading alive.\n\nHappy reading!\n\nWarm regards,\nLittleLeaf Admin Team',
+-- Upgrade from the earlier shape (template_key primary key, single body column). No-op on fresh databases.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'email_templates' AND column_name = 'body') THEN
+        ALTER TABLE email_templates RENAME COLUMN body TO html_body;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'email_templates' AND column_name = 'template_id') THEN
+        ALTER TABLE email_templates DROP CONSTRAINT IF EXISTS email_templates_pkey;
+        ALTER TABLE email_templates ADD COLUMN template_id UUID NOT NULL DEFAULT gen_random_uuid();
+        ALTER TABLE email_templates ADD CONSTRAINT pk_email_templates PRIMARY KEY (template_id);
+        ALTER TABLE email_templates ADD CONSTRAINT uq_email_templates_key UNIQUE (template_key);
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_name = 'email_templates' AND column_name = 'plain_text_body') THEN
+        ALTER TABLE email_templates ADD COLUMN plain_text_body TEXT NULL;
+    END IF;
+END $$;
+
+-- The earlier single welcome template is replaced by WELCOME_USER below.
+DELETE FROM email_templates WHERE template_key = 'WELCOME_EMAIL';
+
+-- Seed default templates. Insert only when the key does not exist, so edits made in the database are preserved.
+INSERT INTO email_templates (template_key, subject, html_body, plain_text_body, is_active)
+VALUES
+(
+    'WELCOME_USER',
+    'Welcome to {{AppName}}!',
+    $html$<p>Hi {{FirstName}},</p>
+<p>Thank you for registering with {{AppName}}! We are delighted to welcome you to our community of book lovers.</p>
+<p>Books open doors to new worlds, spark fresh ideas, and stay with us long after the last page is turned. Every story shared within a community brings neighbours closer together and keeps the joy of reading alive.</p>
+<p>Happy reading!</p>
+<p>Warm regards,<br/>{{AppName}} Admin Team</p>$html$,
+    $txt$Hi {{FirstName}},
+
+Thank you for registering with {{AppName}}! We are delighted to welcome you to our community of book lovers.
+
+Books open doors to new worlds, spark fresh ideas, and stay with us long after the last page is turned. Every story shared within a community brings neighbours closer together and keeps the joy of reading alive.
+
+Happy reading!
+
+Warm regards,
+{{AppName}} Admin Team$txt$,
+    TRUE
+),
+(
+    'RENTAL_REQUESTED',
+    '{{AppName}}: New Rental Request for "{{BookTitle}}"',
+    $html$<p>Hello,</p>
+<p><strong>{{RequesterName}}</strong> has requested to rent <strong>"{{BookTitle}}"</strong> on {{AppName}}.</p>
+<h3>Book details</h3>
+<table cellpadding="4" cellspacing="0">
+<tr><td>Title</td><td>{{BookTitle}}</td></tr>
+<tr><td>Author</td><td>{{BookAuthor}}</td></tr>
+<tr><td>Condition</td><td>{{BookCondition}}</td></tr>
+</table>
+<h3>Pricing details</h3>
+<table cellpadding="4" cellspacing="0">
+<tr><td>Book cost</td><td>{{BookCost}}</td></tr>
+<tr><td>Rental</td><td>{{RentalAmount}}{{#RentalFrequency}} ({{RentalFrequency}}){{/RentalFrequency}}</td></tr>
+<tr><td>Deposit</td><td>{{DepositAmount}}</td></tr>
+<tr><td>Total payable</td><td>{{TotalPayable}}</td></tr>
+<tr><td>Quantity</td><td>{{Quantity}}</td></tr>
+<tr><td>Rental period</td><td>{{StartDate}} to {{ExpectedReturnDate}}</td></tr>
+</table>
+<h3>Book owner</h3>
+<table cellpadding="4" cellspacing="0">
+<tr><td>Name</td><td>{{OwnerName}}</td></tr>
+<tr><td>Email</td><td>{{OwnerEmail}}</td></tr>
+<tr><td>Mobile</td><td>{{OwnerPhone}}</td></tr>
+<tr><td>Community</td><td>{{OwnerCommunity}}</td></tr>
+<tr><td>Address</td><td>{{OwnerAddress}}</td></tr>
+</table>
+<h3>Requester (borrower)</h3>
+<table cellpadding="4" cellspacing="0">
+<tr><td>Name</td><td>{{RequesterName}}</td></tr>
+<tr><td>Email</td><td>{{RequesterEmail}}</td></tr>
+<tr><td>Mobile</td><td>{{RequesterPhone}}</td></tr>
+<tr><td>Community</td><td>{{RequesterCommunity}}</td></tr>
+<tr><td>Address</td><td>{{RequesterAddress}}</td></tr>
+</table>
+<h3>Rental reference</h3>
+<p>Rental ID: {{RentalId}}</p>
+<p>Thank you,<br/>{{AppName}} Team</p>$html$,
+    $txt$Hello,
+
+{{RequesterName}} has requested to rent "{{BookTitle}}" on {{AppName}}.
+
+BOOK DETAILS
+Title: {{BookTitle}}
+Author: {{BookAuthor}}
+Condition: {{BookCondition}}
+
+PRICING DETAILS
+Book cost: {{BookCost}}
+Rental: {{RentalAmount}}{{#RentalFrequency}} ({{RentalFrequency}}){{/RentalFrequency}}
+Deposit: {{DepositAmount}}
+Total payable: {{TotalPayable}}
+Quantity: {{Quantity}}
+Rental period: {{StartDate}} to {{ExpectedReturnDate}}
+
+BOOK OWNER
+Name: {{OwnerName}}
+Email: {{OwnerEmail}}
+Mobile: {{OwnerPhone}}
+Community: {{OwnerCommunity}}
+Address: {{OwnerAddress}}
+
+REQUESTER (BORROWER)
+Name: {{RequesterName}}
+Email: {{RequesterEmail}}
+Mobile: {{RequesterPhone}}
+Community: {{RequesterCommunity}}
+Address: {{RequesterAddress}}
+
+RENTAL REFERENCE
+Rental ID: {{RentalId}}
+
+Thank you,
+{{AppName}} Team$txt$,
+    TRUE
+),
+(
+    'RENTAL_APPROVED',
+    '{{AppName}}: Your rental request for "{{BookTitle}}" was approved',
+    $html$<p>Hi {{RequesterName}},</p>
+<p>Good news! <strong>{{OwnerName}}</strong> has approved your rental request for <strong>"{{BookTitle}}"</strong>.</p>
+{{#Remarks}}<p><strong>Note from owner:</strong> {{Remarks}}</p>{{/Remarks}}
+<h3>Owner details</h3>
+<table cellpadding="4" cellspacing="0">
+<tr><td>Name</td><td>{{OwnerName}}</td></tr>
+<tr><td>Mobile</td><td>{{OwnerPhone}}</td></tr>
+<tr><td>Community</td><td>{{OwnerCommunity}}</td></tr>
+<tr><td>Address</td><td>{{OwnerAddress}}</td></tr>
+</table>
+<h3>Payment</h3>
+<table cellpadding="4" cellspacing="0">
+<tr><td>Rental amount</td><td>{{RentalAmount}}</td></tr>
+<tr><td>Deposit</td><td>{{DepositAmount}}</td></tr>
+</table>
+<p>Please contact the owner to arrange pickup. Happy reading!</p>
+<p>{{AppName}} Team</p>$html$,
+    $txt$Hi {{RequesterName}},
+
+Good news! {{OwnerName}} has approved your rental request for "{{BookTitle}}".
+{{#Remarks}}
+Note from owner: {{Remarks}}
+{{/Remarks}}
+OWNER DETAILS
+Name: {{OwnerName}}
+Mobile: {{OwnerPhone}}
+Community: {{OwnerCommunity}}
+Address: {{OwnerAddress}}
+
+PAYMENT
+Rental amount: {{RentalAmount}}
+Deposit: {{DepositAmount}}
+
+Please contact the owner to arrange pickup. Happy reading!
+
+{{AppName}} Team$txt$,
+    TRUE
+),
+(
+    'RENTAL_REJECTED',
+    '{{AppName}}: Your rental request for "{{BookTitle}}" was not approved',
+    $html$<p>Hi {{RequesterName}},</p>
+<p>Unfortunately, <strong>{{OwnerName}}</strong> has declined your rental request for <strong>"{{BookTitle}}"</strong>.</p>
+{{#Remarks}}<p><strong>Reason from owner:</strong> {{Remarks}}</p>{{/Remarks}}
+<p>You can browse other books available in your community on {{AppName}}.</p>
+<p>{{AppName}} Team</p>$html$,
+    $txt$Hi {{RequesterName}},
+
+Unfortunately, {{OwnerName}} has declined your rental request for "{{BookTitle}}".
+{{#Remarks}}
+Reason from owner: {{Remarks}}
+{{/Remarks}}
+You can browse other books available in your community on {{AppName}}.
+
+{{AppName}} Team$txt$,
     TRUE
 )
 ON CONFLICT (template_key) DO NOTHING;

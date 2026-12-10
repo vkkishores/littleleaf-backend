@@ -1,11 +1,9 @@
-using LittleLeaf.Application.Abstractions.Email;
 using LittleLeaf.Application.Abstractions.Persistence;
 using LittleLeaf.Application.Common;
 using LittleLeaf.Domain.Entities;
 using LittleLeaf.Domain.Enums;
 using LittleLeaf.Domain.Exceptions;
 using LittleLeaf.Domain.Rentals;
-using Microsoft.Extensions.Logging;
 
 namespace LittleLeaf.Application.Rentals;
 
@@ -33,12 +31,7 @@ public sealed class RentalService : IRentalService
     private readonly INotificationRepository _notificationRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICurrentUserService _currentUser;
-    private readonly IUserRepository _userRepository;
-    private readonly IBookRepository _bookRepository;
-    private readonly ICommunityRepository _communityRepository;
-    private readonly IUserAddressRepository _addressRepository;
-    private readonly IEmailSender _emailSender;
-    private readonly ILogger<RentalService> _logger;
+    private readonly IRentalEmailNotifier _rentalEmailNotifier;
 
     public RentalService(
         IRentalRepository rentalRepository,
@@ -47,12 +40,7 @@ public sealed class RentalService : IRentalService
         INotificationRepository notificationRepository,
         IUnitOfWork unitOfWork,
         ICurrentUserService currentUser,
-        IUserRepository userRepository,
-        IBookRepository bookRepository,
-        ICommunityRepository communityRepository,
-        IUserAddressRepository addressRepository,
-        IEmailSender emailSender,
-        ILogger<RentalService> logger)
+        IRentalEmailNotifier rentalEmailNotifier)
     {
         _rentalRepository = rentalRepository;
         _listingRepository = listingRepository;
@@ -60,12 +48,7 @@ public sealed class RentalService : IRentalService
         _notificationRepository = notificationRepository;
         _unitOfWork = unitOfWork;
         _currentUser = currentUser;
-        _userRepository = userRepository;
-        _bookRepository = bookRepository;
-        _communityRepository = communityRepository;
-        _addressRepository = addressRepository;
-        _emailSender = emailSender;
-        _logger = logger;
+        _rentalEmailNotifier = rentalEmailNotifier;
     }
 
     public async Task<RentalDto> CreateAsync(CreateRentalRequest request, CancellationToken cancellationToken = default)
@@ -175,69 +158,14 @@ public sealed class RentalService : IRentalService
             await _unitOfWork.CommitAsync(cancellationToken);
             var dto = await GetRequiredDtoAsync(rental.RentalId, cancellationToken);
 
-            // Post-commit: never fails or rolls back the request.
-            await TrySendRentalRequestEmailAsync(listing, dto, renterId, cancellationToken);
+            // Post-commit: the notifier never throws, so email can't fail or roll back the request.
+            await _rentalEmailNotifier.NotifyRequestedAsync(dto, cancellationToken);
             return dto;
         }
         catch
         {
             await _unitOfWork.RollbackAsync(cancellationToken);
             throw;
-        }
-    }
-
-    private async Task TrySendRentalRequestEmailAsync(BookListing listing, RentalDto rental, Guid renterId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var owner = await _userRepository.GetByIdAsync(listing.OwnerId, cancellationToken);
-            var renter = await _userRepository.GetByIdAsync(renterId, cancellationToken);
-            if (owner is null || renter is null)
-            {
-                _logger.LogWarning("Rental request email skipped for rental {RentalId}: owner or renter not found", rental.RentalId);
-                return;
-            }
-
-            var book = await _bookRepository.GetByIdAsync(listing.BookId, cancellationToken);
-
-            var ownerCommunity = owner.CommunityId is Guid ownerCommunityId
-                ? await _communityRepository.GetByIdAsync(ownerCommunityId, cancellationToken)
-                : null;
-            var renterCommunity = renter.CommunityId is Guid renterCommunityId
-                ? await _communityRepository.GetByIdAsync(renterCommunityId, cancellationToken)
-                : null;
-
-            // Owner: pickup address of the listing, else owner's default address.
-            var ownerAddress = (listing.PickupAddressId is Guid pickupId
-                                   ? await _addressRepository.GetByIdAsync(pickupId, cancellationToken)
-                                   : null)
-                               ?? await _addressRepository.GetDefaultByUserIdAsync(owner.UserId, cancellationToken);
-
-            // Requester: default address, else first saved address.
-            var renterAddress = await _addressRepository.GetDefaultByUserIdAsync(renter.UserId, cancellationToken)
-                                ?? (await _addressRepository.GetByUserIdAsync(renter.UserId, cancellationToken)).FirstOrDefault();
-
-            var data = new RentalRequestEmailData(
-                rental.RentalId,
-                rental.RequestedAt,
-                rental.BookTitle,
-                book?.Author ?? string.Empty,
-                listing.Condition,
-                listing.BookCost,
-                listing.RentalAmount,
-                listing.RentalFrequency,
-                listing.DepositAmount,
-                rental.Quantity,
-                rental.RentalStartDate,
-                rental.ExpectedReturnDate,
-                RentalRequestEmailComposer.BuildParty(owner, ownerCommunity, ownerAddress),
-                RentalRequestEmailComposer.BuildParty(renter, renterCommunity, renterAddress));
-
-            await _emailSender.SendAsync(RentalRequestEmailComposer.Compose(data), cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to send rental request email for rental {RentalId}", rental.RentalId);
         }
     }
 
@@ -380,7 +308,15 @@ public sealed class RentalService : IRentalService
 
             await NotifyTransitionAsync(rental, newStatus, cancellationToken);
             await _unitOfWork.CommitAsync(cancellationToken);
-            return await GetRequiredDtoAsync(rental.RentalId, cancellationToken);
+            var dto = await GetRequiredDtoAsync(rental.RentalId, cancellationToken);
+
+            // Post-commit: the notifier never throws, so email can't fail or roll back the decision.
+            if (newStatus == RentalStatus.Approved)
+                await _rentalEmailNotifier.NotifyDecisionAsync(dto, approved: true, remarks, cancellationToken);
+            else if (newStatus == RentalStatus.Rejected)
+                await _rentalEmailNotifier.NotifyDecisionAsync(dto, approved: false, remarks, cancellationToken);
+
+            return dto;
         }
         catch
         {

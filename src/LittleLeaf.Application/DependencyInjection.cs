@@ -1,6 +1,8 @@
 using FluentValidation;
+using LittleLeaf.Application.Abstractions.Email;
 using LittleLeaf.Application.Auth;
 using LittleLeaf.Application.Books;
+using LittleLeaf.Application.Email;
 using LittleLeaf.Application.Communities;
 using LittleLeaf.Application.Dashboards;
 using LittleLeaf.Application.Discovery;
@@ -27,6 +29,8 @@ public static class DependencyInjection
         services.AddScoped<IGenreService, GenreService>();
         services.AddScoped<ICommunityService, CommunityService>();
         services.AddScoped<IRentalService, RentalService>();
+        services.AddScoped<IRentalEmailNotifier, RentalEmailNotifier>();
+        services.AddScoped<IEmailService, EmailService>();
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IDashboardService, DashboardService>();

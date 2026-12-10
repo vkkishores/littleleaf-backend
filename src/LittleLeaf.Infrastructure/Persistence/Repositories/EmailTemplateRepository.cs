@@ -13,9 +13,11 @@ public sealed class EmailTemplateRepository : RepositoryBase, IEmailTemplateRepo
     {
         var (conn, tx) = await GetConnectionAsync(cancellationToken);
         const string sql = """
-            SELECT template_key AS TemplateKey,
+            SELECT template_id AS TemplateId,
+                   template_key AS TemplateKey,
                    subject AS Subject,
-                   body AS Body,
+                   html_body AS HtmlBody,
+                   plain_text_body AS PlainTextBody,
                    is_active AS IsActive,
                    created_at AS CreatedAt,
                    updated_at AS UpdatedAt

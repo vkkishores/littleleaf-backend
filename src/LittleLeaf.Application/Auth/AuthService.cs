@@ -1,10 +1,10 @@
 using LittleLeaf.Application.Abstractions.Auth;
 using LittleLeaf.Application.Abstractions.Email;
 using LittleLeaf.Application.Abstractions.Persistence;
+using LittleLeaf.Application.Email;
 using LittleLeaf.Domain.Entities;
 using LittleLeaf.Domain.Enums;
 using LittleLeaf.Domain.Exceptions;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace LittleLeaf.Application.Auth;
@@ -25,32 +25,24 @@ public interface IAuthService
 
 public sealed class AuthService : IAuthService
 {
-    private const string WelcomeEmailTemplateKey = "WELCOME_EMAIL";
-
     private readonly IGoogleTokenValidator _googleTokenValidator;
     private readonly IUserRepository _userRepository;
-    private readonly IEmailTemplateRepository _emailTemplateRepository;
-    private readonly IEmailSender _emailSender;
+    private readonly IEmailService _emailService;
     private readonly IJwtTokenService _jwtTokenService;
     private readonly JwtOptions _jwtOptions;
-    private readonly ILogger<AuthService> _logger;
 
     public AuthService(
         IGoogleTokenValidator googleTokenValidator,
         IUserRepository userRepository,
-        IEmailTemplateRepository emailTemplateRepository,
-        IEmailSender emailSender,
+        IEmailService emailService,
         IJwtTokenService jwtTokenService,
-        IOptions<JwtOptions> jwtOptions,
-        ILogger<AuthService> logger)
+        IOptions<JwtOptions> jwtOptions)
     {
         _googleTokenValidator = googleTokenValidator;
         _userRepository = userRepository;
-        _emailTemplateRepository = emailTemplateRepository;
-        _emailSender = emailSender;
+        _emailService = emailService;
         _jwtTokenService = jwtTokenService;
         _jwtOptions = jwtOptions.Value;
-        _logger = logger;
     }
 
     public async Task<AuthResponse> AuthenticateWithGoogleAsync(GoogleAuthRequest request, CancellationToken cancellationToken = default)
@@ -85,7 +77,9 @@ public sealed class AuthService : IAuthService
                 UpdatedAt = DateTimeOffset.UtcNow
             };
             user = await _userRepository.InsertAsync(user, cancellationToken);
-            await TrySendWelcomeEmailAsync(user, cancellationToken);
+
+            // First login only: the user row was just inserted. Never fails login.
+            await SendWelcomeEmailAsync(user, cancellationToken);
         }
         // Existing user: do NOT overwrite name, email, or profile fields on login.
         // Admin or user profile updates remain the source of truth.
@@ -98,6 +92,22 @@ public sealed class AuthService : IAuthService
             token,
             DateTimeOffset.UtcNow.AddMinutes(_jwtOptions.ExpiryMinutes),
             UserMappings.ToDto(user));
+    }
+
+    private async Task SendWelcomeEmailAsync(User user, CancellationToken cancellationToken)
+    {
+        var fullName = string.IsNullOrWhiteSpace(user.LastName)
+            ? user.FirstName
+            : $"{user.FirstName} {user.LastName}";
+
+        var values = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["AppName"] = "LittleLeaf",
+            ["FirstName"] = user.FirstName,
+            ["FullName"] = fullName
+        };
+
+        await _emailService.SendTemplateAsync(EmailTemplateKeys.WelcomeUser, user.Email, null, values, cancellationToken);
     }
 
     private static (string FirstName, string? LastName) ResolveName(GoogleIdentity identity)
@@ -118,39 +128,6 @@ public sealed class AuthService : IAuthService
         var local = identity.Email.Split('@')[0];
         return (string.IsNullOrWhiteSpace(local) ? "User" : local, null);
     }
-
-    private async Task TrySendWelcomeEmailAsync(User user, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var template = await _emailTemplateRepository.GetActiveByKeyAsync(WelcomeEmailTemplateKey, cancellationToken);
-            if (template is null)
-            {
-                _logger.LogWarning("Email template {TemplateKey} not found or inactive; skipping welcome email for {Email}",
-                    WelcomeEmailTemplateKey, user.Email);
-                return;
-            }
-
-            var fullName = string.IsNullOrWhiteSpace(user.LastName)
-                ? user.FirstName
-                : $"{user.FirstName} {user.LastName}";
-
-            var subject = ReplacePlaceholders(template.Subject, user.FirstName, fullName, user.Email);
-            var body = ReplacePlaceholders(template.Body, user.FirstName, fullName, user.Email);
-
-            await _emailSender.SendAsync(user.Email, subject, body, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to send welcome email to {Email}", user.Email);
-        }
-    }
-
-    private static string ReplacePlaceholders(string text, string firstName, string fullName, string email)
-        => text
-            .Replace("{{FirstName}}", firstName, StringComparison.OrdinalIgnoreCase)
-            .Replace("{{FullName}}", fullName, StringComparison.OrdinalIgnoreCase)
-            .Replace("{{Email}}", email, StringComparison.OrdinalIgnoreCase);
 }
 
 public static class UserMappings
